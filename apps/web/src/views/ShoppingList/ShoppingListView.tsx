@@ -278,10 +278,12 @@ export function ShoppingListView() {
   return (
     <div className="mx-auto max-w-2xl">
       <header className="mb-4 flex items-center justify-between gap-2">
-        <h1 className="min-w-0 flex-1 font-serif text-[30px] leading-tight max-[360px]:text-[26px]">
-          Shopping list
-        </h1>
-        <ReadRefreshStatus queries={[list, recent]} />
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h1 className="min-w-0 font-serif text-[30px] leading-tight max-[360px]:text-[26px]">
+            Shopping list
+          </h1>
+          <ReadRefreshStatus queries={[list, recent]} />
+        </div>
         <Button
           variant="outline"
           size="sm"
