@@ -1,5 +1,5 @@
 import { UtensilsCrossed } from "lucide-react";
-import { api } from "../../utils/api";
+import { api, type RouterInputs } from "../../utils/api";
 import { useEffect, useMemo, useState } from "react";
 import { addWeeks, differenceInCalendarWeeks, isSameDay } from "date-fns";
 import { useRouter } from "next/router";
@@ -65,19 +65,22 @@ export const PlanView = () => {
     }
   }, [weekShown, week, tonightDinnerId, trpc]);
 
+  // Render the new order in the same frame as the drop, before the mutation notifies subscribers.
+  const [pending, setPending] = useState<RouterInputs["plan"]["reorderWeek"]>();
   const reorder = api.plan.reorderWeek.useMutation({
     onSettled: async () => {
       await Promise.all([
         trpc.plan.invalidate(),
         trpc.dinner.summaries.invalidate(),
       ]);
+      setPending(undefined);
     },
   });
   const slots = week.days.map((day) =>
     weekQuery.data?.plans.find((p) => isSameDay(p.date, day.date)),
   );
   const { handlers, insertion } = useDinnerDrag((drop) => {
-    reorder.mutate({
+    const request = {
       ...drop,
       days: week.days.map(({ date }, i) => {
         const plan = slots[i];
@@ -86,8 +89,10 @@ export const PlanView = () => {
           plan: plan ? { id: plan.id, dinnerId: plan.dinner.id } : null,
         };
       }),
-    });
-  }, reorder.isPending || !weekShown);
+    };
+    setPending(request);
+    reorder.mutate(request);
+  }, !!pending || !weekShown);
   // Cards move with their dinners, so map each one back to its preview date.
   const labels = insertion
     ? reorderDays(week.days, {
@@ -96,7 +101,6 @@ export const PlanView = () => {
         to: insertion.from,
       })
     : week.days;
-  const pending = reorder.isPending && reorder.variables;
   const displayed =
     pending &&
     +pending.days[0]!.date === +week.start &&

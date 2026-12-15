@@ -5,7 +5,8 @@ import {
   type MouseEvent,
   type TouchEvent,
 } from "react";
-import type { DinnerDrop } from "~/lib/dinner-planning";
+import { flushSync } from "react-dom";
+import { reorderDays, type DinnerDrop } from "~/lib/dinner-planning";
 
 type Point = Pick<Touch, "clientX" | "clientY">;
 
@@ -27,6 +28,49 @@ function destination(rows: DOMRect[], from: number, point: Point): DinnerDrop {
     return { from, to: rows.length - 1, mode: "insert" };
   }
   return { from, to: from, mode: "swap" };
+}
+
+// The grid is keyed by date. Match each dinner's visible position to its new card.
+function settleCards(
+  cards: HTMLButtonElement[],
+  drop: DinnerDrop,
+  commit: () => void,
+) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    commit();
+    return;
+  }
+
+  const before = cards.map((card) => {
+    const { backgroundColor, borderColor, boxShadow, rotate, scale } =
+      getComputedStyle(card);
+    return {
+      rect: card.getBoundingClientRect(),
+      backgroundColor,
+      borderColor,
+      boxShadow,
+      rotate,
+      scale,
+    };
+  });
+  // Read both layouts before the browser can paint the unshifted week.
+  flushSync(commit);
+  const after = cards.map((card) => card.getBoundingClientRect());
+  reorderDays(before, drop).forEach(({ rect, ...style }, i) => {
+    const end = after[i]!;
+    const dy = rect.top + rect.height / 2 - end.top - end.height / 2;
+    const lifted = i === drop.to;
+    const swapped = drop.mode === "swap" && i === drop.from;
+    if (Math.abs(dy) < 2 && !lifted) return;
+    const zIndex = lifted ? 3 : swapped ? 2 : 1;
+    cards[i]!.animate(
+      [
+        { ...style, translate: `0 ${dy}px`, zIndex },
+        { translate: "0 0", zIndex },
+      ],
+      { duration: swapped ? 400 : 320, easing: "cubic-bezier(.32,.1,.22,1)" },
+    );
+  });
 }
 
 export function useDinnerDrag(
@@ -192,13 +236,18 @@ export function useDinnerDrag(
       cancel.current = undefined;
       if (!drop) return;
       const result = currentTarget();
-      clearMarker();
-      moveVacancy(from);
-      delete grid.dataset.dragging;
-      grid.style.removeProperty("--pickup-row");
-      delete lifted.dataset.lifted;
-      lifted.style.removeProperty("translate");
-      if (save && result.to !== from) onDrop(result);
+      const changed = save && result.to !== from;
+      const commit = () => {
+        clearMarker();
+        moveVacancy(from);
+        delete grid.dataset.dragging;
+        grid.style.removeProperty("--pickup-row");
+        delete lifted.dataset.lifted;
+        lifted.style.removeProperty("translate");
+        if (changed) onDrop(result);
+      };
+      if (save) settleCards(cards, result, commit);
+      else commit();
     }
     cancel.current = () => finish(false);
     window.addEventListener("blur", cancel.current, options);
