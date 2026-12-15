@@ -52,3 +52,20 @@ export const pickSurpriseDinner = <Dinner>(
   dinners: readonly Dinner[],
   random: () => number = Math.random,
 ) => dinners[Math.floor(random() * dinners.length)];
+
+export type DinnerDrop = { from: number; to: number; mode: "swap" | "insert" };
+
+export function reorderDays<T>(
+  days: readonly T[],
+  { from, to, mode }: DinnerDrop,
+) {
+  const result = [...days];
+  if (mode === "swap") {
+    result[from] = days[to]!;
+    result[to] = days[from]!;
+  } else {
+    result.splice(from, 1);
+    result.splice(to, 0, days[from]!);
+  }
+  return result;
+}

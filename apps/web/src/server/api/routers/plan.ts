@@ -8,6 +8,9 @@ import {
 import { addDays } from "date-fns";
 import { TRPCError } from "@trpc/server";
 
+import { reorderDays } from "~/lib/dinner-planning";
+
+const dayIndex = z.number().int().min(0).max(6);
 const weekInput = z.object({ startOfWeek: z.date() });
 
 const householdWeek = (
@@ -59,6 +62,74 @@ export const planRouter = createTRPCRouter({
 
       return { plans, appStatus: ctx.appStatus };
     }),
+  reorderWeek: protectedProcedureWithHousehold
+    .input(
+      z.object({
+        from: dayIndex,
+        to: dayIndex,
+        mode: z.enum(["swap", "insert"]),
+        days: z
+          .array(
+            z.object({
+              date: z.date(),
+              plan: z
+                .object({ id: z.number(), dinnerId: z.number() })
+                .nullable(),
+            }),
+          )
+          .length(7),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { days, from } = input;
+      // The browser supplies local midnights, including 23/25-hour DST days.
+      if (
+        !days[from]?.plan ||
+        days.some(({ date }, i) => {
+          if (!i) return false;
+          const hours = (+date - +days[i - 1]!.date) / 3600000;
+          return hours < 23 || hours > 25;
+        })
+      )
+        throw new TRPCError({ code: "BAD_REQUEST" });
+
+      await ctx.db.$transaction(
+        async (tx) => {
+          const plans = await tx.plan.findMany({
+            where: householdWeek(ctx.householdId, {
+              startOfWeek: days[0]!.date,
+            }),
+          });
+          // Reject a stale preview, including a newly filled empty day.
+          if (
+            plans.length !== days.filter((day) => day.plan).length ||
+            plans.some((plan) => {
+              const expected = days.findLast(
+                (day) => day.date <= plan.date,
+              )?.plan;
+              return (
+                expected?.id !== plan.id || expected.dinnerId !== plan.dinnerId
+              );
+            })
+          ) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "The week changed. Please try again.",
+            });
+          }
+          const order = reorderDays(days, input);
+          for (const [i, day] of order.entries()) {
+            if (!day.plan || day === days[i]) continue;
+            await tx.plan.update({
+              where: { id: day.plan.id },
+              data: { date: days[i]!.date },
+            });
+          }
+        },
+        { isolationLevel: "Serializable" },
+      );
+    }),
+
   planDinnerForDate: protectedProcedureWithHousehold
     .input(
       z.object({
