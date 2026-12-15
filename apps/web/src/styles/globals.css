@@ -139,19 +139,6 @@
   box-shadow: inset 0 0 0 1px hsl(var(--primary));
 }
 
-.plan-week [data-drop]::after {
-  content: attr(data-drop);
-  position: absolute;
-  right: 12px;
-  top: 10px;
-  border-radius: 999px;
-  padding: 2px 9px;
-  background: hsl(18 75% 42%);
-  color: white;
-  font-size: 12px;
-  font-weight: 700;
-}
-
 .plan-week[data-dragging="insert"]::after {
   content: "";
   position: absolute;
