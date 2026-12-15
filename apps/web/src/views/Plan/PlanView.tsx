@@ -8,7 +8,8 @@ import { Day } from "./Day";
 import { WeekSelect } from "../WeekSelect";
 import { ReadRefreshStatus } from "~/components/ReadRefreshStatus";
 import { useToday } from "~/hooks/use-today";
-import { buildDinnerPlanningWeek } from "~/lib/dinner-planning";
+import { useDinnerDrag } from "./useDinnerDrag";
+import { buildDinnerPlanningWeek, reorderDays } from "~/lib/dinner-planning";
 import {
   isPlanSlotDate,
   planSlotDateFromString,
@@ -64,6 +65,37 @@ export const PlanView = () => {
     }
   }, [weekShown, week, tonightDinnerId, trpc]);
 
+  const reorder = api.plan.reorderWeek.useMutation({
+    onSettled: async () => {
+      await Promise.all([
+        trpc.plan.invalidate(),
+        trpc.dinner.summaries.invalidate(),
+      ]);
+    },
+  });
+  const slots = week.days.map((day) =>
+    weekQuery.data?.plans.find((p) => isSameDay(p.date, day.date)),
+  );
+  const drag = useDinnerDrag((drop) => {
+    reorder.mutate({
+      ...drop,
+      days: week.days.map(({ date }, i) => {
+        const plan = slots[i];
+        return {
+          date,
+          plan: plan ? { id: plan.id, dinnerId: plan.dinner.id } : null,
+        };
+      }),
+    });
+  }, reorder.isPending || !weekShown);
+  const pending = reorder.isPending && reorder.variables;
+  const displayed =
+    pending &&
+    +pending.days[0]!.date === +week.start &&
+    pending.days.every((day, i) => day.plan?.id === slots[i]?.id)
+      ? reorderDays(slots, pending)
+      : slots;
+
   if (weekQuery.isPending) {
     return (
       <div className="flex h-[50vh] w-full items-center justify-center">
@@ -100,16 +132,13 @@ export const PlanView = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5">
-        {week.days.map((day) => (
+      <div {...drag} className="plan-week grid grid-cols-1 gap-2.5">
+        {week.days.map((day, i) => (
           <Day
             key={day.dateTime}
             date={day.date}
             today={today}
-            plannedDinner={
-              weekQuery.data.plans.find((p) => isSameDay(p.date, day.date))
-                ?.dinner
-            }
+            plannedDinner={displayed[i]?.dinner}
             openOnLoad={
               requestedDate ? isSameDay(requestedDate, day.date) : false
             }

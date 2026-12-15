@@ -96,3 +96,96 @@
     @apply bg-background text-foreground;
   }
 }
+
+.plan-week button:has([data-meal]) {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.plan-week[data-dragging] {
+  cursor: grabbing;
+}
+
+.plan-week[data-dragging] button {
+  overflow: visible;
+  cursor: grabbing;
+}
+
+.plan-week[data-dragging] button > [aria-hidden] {
+  visibility: hidden;
+}
+
+.plan-week[data-dragging] [data-meal] {
+  position: relative;
+  z-index: 1;
+  transition: translate 180ms ease-out;
+}
+
+.plan-week[data-dragging] [data-lifted] [data-meal] {
+  z-index: 2;
+  transition: translate 65ms ease-out;
+  background: white;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 8px white,
+    0 10px 24px 6px #38241435;
+  scale: 1.02;
+  rotate: -1deg;
+}
+
+.plan-week [data-drop] {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary) / 0.09);
+}
+
+.plan-week [data-drop]::after {
+  content: attr(data-drop);
+  position: absolute;
+  right: 14px;
+  top: 8px;
+  color: hsl(var(--primary));
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.plan-week [data-gap]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 8px;
+  height: 3px;
+  border-radius: 3px;
+  background: hsl(var(--primary));
+}
+.plan-week [data-gap="before"]::before {
+  top: -8px;
+}
+.plan-week [data-gap="after"]::before {
+  bottom: -8px;
+}
+
+@keyframes dinner-wiggle {
+  from {
+    rotate: -0.45deg;
+  }
+  to {
+    rotate: 0.45deg;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plan-week[data-dragging] button:not([data-lifted]) [data-meal] {
+    animation: dinner-wiggle 160ms ease-in-out infinite alternate;
+  }
+  .plan-week[data-dragging] button:nth-child(even) [data-meal] {
+    animation-delay: -160ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plan-week[data-dragging] button [data-meal] {
+    transition: none;
+  }
+}
+@media (max-width: 767px) {
+  .plan-week[data-dragging] + div {
+    visibility: hidden;
+  }
+}

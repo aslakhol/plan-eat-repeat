@@ -54,6 +54,9 @@ export const Day = ({
           type="button"
           variant="outline"
           data-testid="plan-day-trigger"
+          onContextMenu={
+            plannedDinner ? (event) => event.preventDefault() : undefined
+          }
           data-date={format(date, "yyyy-MM-dd")}
           className={cn(
             "group relative flex h-auto min-h-[80px] w-full flex-col items-stretch justify-center gap-0 overflow-hidden whitespace-normal rounded-[14px] border-[1.5px] px-4 py-3 text-left md:grid md:grid-cols-[112px_minmax(0,1fr)_24px] md:items-center md:gap-5 md:px-5",
@@ -83,7 +86,10 @@ export const Day = ({
             </span>
           </span>
           {plannedDinner ? (
-            <span className="mt-1 line-clamp-2 font-serif text-xl font-normal leading-tight md:mt-0">
+            <span
+              data-meal
+              className="mt-1 line-clamp-2 font-serif text-xl font-normal leading-tight md:mt-0"
+            >
               {plannedDinner.name}
             </span>
           ) : (
