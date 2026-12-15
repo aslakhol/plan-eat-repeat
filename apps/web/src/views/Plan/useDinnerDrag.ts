@@ -1,5 +1,11 @@
-import { useEffect, useRef, type MouseEvent, type TouchEvent } from "react";
-import { reorderDays, type DinnerDrop } from "~/lib/dinner-planning";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type TouchEvent,
+} from "react";
+import type { DinnerDrop } from "~/lib/dinner-planning";
 
 type Point = Pick<Touch, "clientX" | "clientY">;
 
@@ -27,6 +33,7 @@ export function useDinnerDrag(
   onDrop: (drop: DinnerDrop) => void,
   disabled: boolean,
 ) {
+  const [insertion, setInsertion] = useState<DinnerDrop>();
   const cancel = useRef<() => void>(undefined);
   const suppressClick = useRef(false);
   useEffect(() => () => cancel.current?.(), []);
@@ -41,12 +48,13 @@ export function useDinnerDrag(
     suppressClick.current = false;
     if (disabled || !(target instanceof Element)) return;
     const button = target.closest("button");
-    const lifted = button?.querySelector<HTMLElement>("[data-meal]");
-    if (!lifted || !button) return;
-    const liftedStyle = lifted.style;
+    if (!button?.querySelector("[data-meal]")) return;
+    const lifted = button;
     let cards: HTMLButtonElement[] = [];
     let from = 0;
-    let snapTimer = 0;
+    let gap = 0;
+    let shiftTimer = 0;
+    let shifted = false;
     const controller = new AbortController();
     const options = { signal: controller.signal };
     let rows: DOMRect[] = [];
@@ -57,53 +65,80 @@ export function useDinnerDrag(
 
     const timer = window.setTimeout(() => {
       cards = Array.from(grid.querySelectorAll("button"));
-      from = cards.indexOf(button);
+      from = cards.indexOf(lifted);
       if (from < 0) return finish(false);
       rows = cards.map((card) => card.getBoundingClientRect());
+      gap = rows[1]!.top - rows[0]!.bottom;
       scrollStart = window.scrollY;
-      grid.dataset.dragging = "";
-      button.dataset.lifted = "";
+      grid.style.setProperty("--pickup-row", String(from + 1));
+      lifted.dataset.lifted = "";
       suppressClick.current = true;
       preview();
     }, 400);
 
+    function shift(next: DinnerDrop) {
+      shifted = true;
+      setInsertion(next);
+      const { to } = next;
+      const distance = rows[from]!.height + gap;
+      const down = to > from;
+      for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
+        if (i !== from)
+          cards[i]!.style.translate = `0 ${down ? -distance : distance}px`;
+      }
+      const top = down ? rows[to]!.bottom - rows[from]!.height : rows[to]!.top;
+      lifted.style.translate = `0 ${top - rows[from]!.top}px`;
+    }
+
+    function resetPreview() {
+      clearTimeout(shiftTimer);
+      grid.dataset.dragging = "";
+      grid.style.removeProperty("--gap-top");
+      if (shifted) {
+        setInsertion(undefined);
+        shifted = false;
+        for (const card of cards) card.style.removeProperty("translate");
+      }
+      if (drop) delete cards[drop.to]!.dataset.drop;
+    }
+
+    function markTarget(next: DinnerDrop) {
+      resetPreview();
+      drop = next;
+      if (next.to === from) return;
+      if (next.mode === "swap") {
+        const target = cards[next.to]!;
+        target.dataset.drop = target.querySelector("[data-meal]")
+          ? "Swap"
+          : "Move";
+        return;
+      }
+      const row = rows[next.to]!;
+      const edge = next.to < from ? row.top - gap / 2 : row.bottom + gap / 2;
+      grid.dataset.dragging = "insert";
+      grid.style.setProperty("--gap-top", `${edge - rows[0]!.top}px`);
+    }
+
     function preview() {
       const offset = window.scrollY - scrollStart;
       const y = point.clientY + offset;
-      clearTimeout(snapTimer);
-      liftedStyle.translate = `0 ${y - startPoint.clientY}px`;
       const next = destination(rows, from, {
         clientX: point.clientX,
         clientY: y,
       });
-      // Settle into the preview slot once the finger pauses over a gap.
-      if (next.to !== from) {
-        snapTimer = window.setTimeout(() => {
-          liftedStyle.translate = `0 ${rows[next.to]!.top - rows[from]!.top}px`;
-        }, 120);
-      }
-      if (next.to === drop?.to && next.mode === drop.mode) return;
-      drop = next;
-      reorderDays(cards, next).forEach((card, i) => {
-        const original = cards.indexOf(card);
-        const meal = card.querySelector<HTMLElement>("[data-meal]");
-        if (meal && card !== button) {
-          meal.style.translate =
-            "0 " + (rows[i]!.top - rows[original]!.top) + "px";
-        }
-        delete card.dataset.drop;
-        delete card.dataset.gap;
-      });
-      const target = cards[next.to]!;
+      if (next.to !== drop?.to || next.mode !== drop.mode) markTarget(next);
+      if (shifted) return;
+
+      // Mark a gap immediately, but only shift the cards once the finger settles.
       if (next.mode === "insert" && next.to !== from) {
-        target.dataset.gap = next.to < from ? "before" : "after";
+        clearTimeout(shiftTimer);
+        shiftTimer = window.setTimeout(() => shift(next), 150);
       }
-      target.dataset.drop =
-        next.to === from
-          ? ""
-          : next.mode === "swap" && target.querySelector("[data-meal]")
-            ? "Swap"
-            : "Move";
+
+      // Keep the target visible under the fingertip.
+      const row = rows[from]!;
+      const top = Math.max(offset + 6, y - row.height - 34);
+      lifted.style.translate = `0 ${top - row.top}px`;
     }
 
     function follow() {
@@ -148,16 +183,11 @@ export function useDinnerDrag(
       cancel.current = undefined;
       if (!drop) return;
       if (save) preview();
-      clearTimeout(snapTimer);
+      resetPreview();
       delete grid.dataset.dragging;
-      for (const card of cards) {
-        delete card.dataset.drop;
-        delete card.dataset.gap;
-        delete card.dataset.lifted;
-        card
-          .querySelector<HTMLElement>("[data-meal]")
-          ?.style.removeProperty("translate");
-      }
+      grid.style.removeProperty("--pickup-row");
+      delete lifted.dataset.lifted;
+      lifted.style.removeProperty("translate");
       if (save && drop.to !== from) onDrop(drop);
     }
     cancel.current = () => finish(false);
@@ -198,18 +228,21 @@ export function useDinnerDrag(
   }
 
   return {
-    onTouchStart(e: TouchEvent<HTMLDivElement>) {
-      if (e.touches.length === 1)
-        start(e.currentTarget, e.target, e.touches[0]!, true);
-    },
-    onMouseDown(e: MouseEvent<HTMLDivElement>) {
-      if (e.button === 0) start(e.currentTarget, e.target, e, false);
-    },
-    onClickCapture(e: MouseEvent<HTMLDivElement>) {
-      if (suppressClick.current && e.detail) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+    insertion,
+    handlers: {
+      onTouchStart(e: TouchEvent<HTMLDivElement>) {
+        if (e.touches.length === 1)
+          start(e.currentTarget, e.target, e.touches[0]!, true);
+      },
+      onMouseDown(e: MouseEvent<HTMLDivElement>) {
+        if (e.button === 0) start(e.currentTarget, e.target, e, false);
+      },
+      onClickCapture(e: MouseEvent<HTMLDivElement>) {
+        if (suppressClick.current && e.detail) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
     },
   };
 }

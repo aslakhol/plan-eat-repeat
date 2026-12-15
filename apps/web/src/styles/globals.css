@@ -103,7 +103,17 @@
 }
 
 .plan-week[data-dragging] {
+  position: relative;
   cursor: grabbing;
+}
+
+.plan-week[data-dragging]::before {
+  content: "";
+  position: absolute;
+  grid-row: var(--pickup-row) / span 1;
+  inset: 0;
+  border: 1.5px dashed hsl(var(--border));
+  border-radius: 14px;
 }
 
 .plan-week[data-dragging] button {
@@ -115,52 +125,42 @@
   visibility: hidden;
 }
 
-.plan-week[data-dragging] [data-meal] {
-  position: relative;
-  z-index: 1;
-  transition: translate 180ms ease-out;
-}
-
-.plan-week[data-dragging] [data-lifted] [data-meal] {
+.plan-week[data-dragging] [data-lifted] {
   z-index: 2;
-  transition: translate 65ms ease-out;
   background: white;
-  border-radius: 10px;
-  box-shadow:
-    0 0 0 8px white,
-    0 10px 24px 6px #38241435;
-  scale: 1.02;
+  box-shadow: 0 8px 22px #38241438;
+  scale: 0.94;
   rotate: -1deg;
 }
 
-.plan-week [data-drop] {
+.plan-week[data-dragging] [data-drop] {
   border-color: hsl(var(--primary));
-  background: hsl(var(--primary) / 0.09);
+  background: hsl(var(--primary) / 0.14);
+  box-shadow: inset 0 0 0 1px hsl(var(--primary));
 }
 
 .plan-week [data-drop]::after {
   content: attr(data-drop);
   position: absolute;
-  right: 14px;
-  top: 8px;
-  color: hsl(var(--primary));
-  font-size: 11px;
+  right: 12px;
+  top: 10px;
+  border-radius: 999px;
+  padding: 2px 9px;
+  background: hsl(18 75% 42%);
+  color: white;
+  font-size: 12px;
   font-weight: 700;
 }
 
-.plan-week [data-gap]::before {
+.plan-week[data-dragging="insert"]::after {
   content: "";
   position: absolute;
   inset-inline: 8px;
+  top: var(--gap-top);
   height: 3px;
+  translate: 0 -50%;
   border-radius: 3px;
   background: hsl(var(--primary));
-}
-.plan-week [data-gap="before"]::before {
-  top: -8px;
-}
-.plan-week [data-gap="after"]::before {
-  bottom: -8px;
 }
 
 @keyframes dinner-wiggle {
@@ -172,16 +172,18 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .plan-week[data-dragging] button:not([data-lifted]) [data-meal] {
+  .plan-week[data-dragging] button {
+    transition: translate 180ms ease-out;
+  }
+  .plan-week[data-dragging] [data-lifted] {
+    transition-duration: 65ms;
+  }
+  .plan-week[data-dragging]
+    button:where(:not([data-lifted], [data-drop]):has([data-meal])) {
     animation: dinner-wiggle 160ms ease-in-out infinite alternate;
   }
-  .plan-week[data-dragging] button:nth-child(even) [data-meal] {
+  .plan-week[data-dragging] button:nth-child(even) {
     animation-delay: -160ms;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .plan-week[data-dragging] button [data-meal] {
-    transition: none;
   }
 }
 @media (max-width: 767px) {

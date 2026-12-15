@@ -76,7 +76,7 @@ export const PlanView = () => {
   const slots = week.days.map((day) =>
     weekQuery.data?.plans.find((p) => isSameDay(p.date, day.date)),
   );
-  const drag = useDinnerDrag((drop) => {
+  const { handlers, insertion } = useDinnerDrag((drop) => {
     reorder.mutate({
       ...drop,
       days: week.days.map(({ date }, i) => {
@@ -88,6 +88,14 @@ export const PlanView = () => {
       }),
     });
   }, reorder.isPending || !weekShown);
+  // Cards move with their dinners, so map each one back to its preview date.
+  const labels = insertion
+    ? reorderDays(week.days, {
+        ...insertion,
+        from: insertion.to,
+        to: insertion.from,
+      })
+    : week.days;
   const pending = reorder.isPending && reorder.variables;
   const displayed =
     pending &&
@@ -132,11 +140,11 @@ export const PlanView = () => {
         </div>
       </div>
 
-      <div {...drag} className="plan-week grid grid-cols-1 gap-2.5">
+      <div {...handlers} className="plan-week grid grid-cols-1 gap-2.5">
         {week.days.map((day, i) => (
           <Day
             key={day.dateTime}
-            date={day.date}
+            date={labels[i]!.date}
             today={today}
             plannedDinner={displayed[i]?.dinner}
             openOnLoad={
