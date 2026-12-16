@@ -1,5 +1,5 @@
 import { UtensilsCrossed } from "lucide-react";
-import { api } from "../../utils/api";
+import { api, type RouterInputs } from "../../utils/api";
 import { useEffect, useMemo, useState } from "react";
 import { addWeeks, differenceInCalendarWeeks, isSameDay } from "date-fns";
 import { useRouter } from "next/router";
@@ -8,7 +8,8 @@ import { Day } from "./Day";
 import { WeekSelect } from "../WeekSelect";
 import { ReadRefreshStatus } from "~/components/ReadRefreshStatus";
 import { useToday } from "~/hooks/use-today";
-import { buildDinnerPlanningWeek } from "~/lib/dinner-planning";
+import { useDinnerDrag } from "./useDinnerDrag";
+import { buildDinnerPlanningWeek, reorderDays } from "~/lib/dinner-planning";
 import {
   isPlanSlotDate,
   planSlotDateFromString,
@@ -64,6 +65,49 @@ export const PlanView = () => {
     }
   }, [weekShown, week, tonightDinnerId, trpc]);
 
+  // Render the new order in the same frame as the drop, before the mutation notifies subscribers.
+  const [pending, setPending] = useState<RouterInputs["plan"]["reorderWeek"]>();
+  const reorder = api.plan.reorderWeek.useMutation({
+    onSettled: async () => {
+      await Promise.all([
+        trpc.plan.invalidate(),
+        trpc.dinner.summaries.invalidate(),
+      ]);
+      setPending(undefined);
+    },
+  });
+  const slots = week.days.map((day) =>
+    weekQuery.data?.plans.find((p) => isSameDay(p.date, day.date)),
+  );
+  const { handlers, insertion } = useDinnerDrag((drop) => {
+    const request = {
+      ...drop,
+      days: week.days.map(({ date }, i) => {
+        const plan = slots[i];
+        return {
+          date,
+          plan: plan ? { id: plan.id, dinnerId: plan.dinner.id } : null,
+        };
+      }),
+    };
+    setPending(request);
+    reorder.mutate(request);
+  }, !!pending || !weekShown);
+  // Cards move with their dinners, so map each one back to its preview date.
+  const labels = insertion
+    ? reorderDays(week.days, {
+        ...insertion,
+        from: insertion.to,
+        to: insertion.from,
+      })
+    : week.days;
+  const displayed =
+    pending &&
+    +pending.days[0]!.date === +week.start &&
+    pending.days.every((day, i) => day.plan?.id === slots[i]?.id)
+      ? reorderDays(slots, pending)
+      : slots;
+
   if (weekQuery.isPending) {
     return (
       <div className="flex h-[50vh] w-full items-center justify-center">
@@ -100,16 +144,13 @@ export const PlanView = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5">
-        {week.days.map((day) => (
+      <div {...handlers} className="plan-week grid grid-cols-1 gap-2.5">
+        {week.days.map((day, i) => (
           <Day
             key={day.dateTime}
-            date={day.date}
+            date={labels[i]!.date}
             today={today}
-            plannedDinner={
-              weekQuery.data.plans.find((p) => isSameDay(p.date, day.date))
-                ?.dinner
-            }
+            plannedDinner={displayed[i]?.dinner}
             openOnLoad={
               requestedDate ? isSameDay(requestedDate, day.date) : false
             }

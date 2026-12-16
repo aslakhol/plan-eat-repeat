@@ -95,3 +95,57 @@ void test("Week overview lists this Household's week by Dinner name only", async
     await db.$disconnect();
   }
 });
+
+void test("Reordering swaps dinners, shifts empty days and rejects stale drops", async () => {
+  const db = createPrismaClient(databaseUrl);
+  const userId = crypto.randomUUID();
+  const dates = Array.from({ length: 7 }, (_, i) => new Date(2026, 11, 14 + i));
+  const household = await db.household.create({
+    data: {
+      name: "Plan",
+      slug: userId,
+      Members: { create: { role: "ADMIN", user: { create: { id: userId } } } },
+      Dinners: {
+        create: ["Wrap", "Soup", "Taco"].map((name, i) => ({
+          name,
+          Plan: { create: { date: dates[i + 2]! } },
+        })),
+      },
+    },
+  });
+  const caller = planRouter.createCaller({ db, auth: { userId } } as Parameters<
+    typeof planRouter.createCaller
+  >[0]);
+  async function readWeek() {
+    const { plans } = await caller.weekOverview({ startOfWeek: dates[0]! });
+    return dates.map((date) => {
+      const entry = plans.find((p) => +p.date === +date);
+      return {
+        date,
+        plan: entry ? { id: entry.id, dinnerId: entry.dinner.id } : null,
+      };
+    });
+  }
+  try {
+    const days = await readWeek();
+    const [, , wrap, soup, taco] = days.map((day) => day.plan);
+    const swap = { days, from: 2, to: 4, mode: "swap" as const };
+    await caller.reorderWeek(swap);
+    await assert.rejects(caller.reorderWeek(swap), { code: "CONFLICT" });
+    const swapped = await readWeek();
+    assert.deepEqual(
+      swapped.map((day) => day.plan),
+      [null, null, taco, soup, wrap, null, null],
+    );
+    await caller.reorderWeek({ days: swapped, from: 4, to: 0, mode: "insert" });
+    assert.deepEqual(
+      (await readWeek()).map((day) => day.plan),
+      [wrap, null, null, taco, soup, null, null],
+    );
+  } finally {
+    await db.dinner.deleteMany({ where: { householdId: household.id } });
+    await db.household.delete({ where: { id: household.id } });
+    await db.user.delete({ where: { id: userId } });
+    await db.$disconnect();
+  }
+});
